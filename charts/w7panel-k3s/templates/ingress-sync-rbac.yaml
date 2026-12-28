@@ -1,0 +1,36 @@
+{{- if .Values.ingressSync.enabled }}
+{{- $name := include "w7panel-k3s.name" . }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}-ingress-sync
+  labels:
+    {{- include "w7panel-k3s.labels" . | nindent 4 }}
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}-ingress-sync
+rules:
+  - apiGroups: [apps]
+    resources: [deployments]
+    resourceNames: [{{ $name | quote }}]
+    verbs: [get]
+  - apiGroups: [gateway.networking.k8s.io]
+    resources: [httproutes, tlsroutes]
+    verbs: [get, list, create, update, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}-ingress-sync
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $name }}-ingress-sync
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}-ingress-sync
+    namespace: {{ .Release.Namespace }}
+{{- end }}

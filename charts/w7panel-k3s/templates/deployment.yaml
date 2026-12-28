@@ -30,6 +30,9 @@ spec:
       {{- end }}
       hostUsers: false
       automountServiceAccountToken: false
+      {{- if .Values.ingressSync.enabled }}
+      serviceAccountName: {{ $name }}-ingress-sync
+      {{- end }}
       enableServiceLinks: false
       terminationGracePeriodSeconds: 30
       {{- with .Values.imagePullSecrets }}
@@ -51,6 +54,26 @@ spec:
         - name: bootstrap
           configMap:
             name: {{ $name }}-bootstrap
+        {{- if .Values.ingressSync.enabled }}
+        - name: inner-kubeconfig
+          emptyDir: {}
+        - name: outer-api-token
+          projected:
+            sources:
+              - serviceAccountToken:
+                  path: token
+                  expirationSeconds: 3600
+              - configMap:
+                  name: kube-root-ca.crt
+                  items:
+                    - key: ca.crt
+                      path: ca.crt
+              - downwardAPI:
+                  items:
+                    - path: namespace
+                      fieldRef:
+                        fieldPath: metadata.namespace
+        {{- end }}
       containers:
         - name: k3s-server
           {{- with .Values.securityContext }}
@@ -69,7 +92,7 @@ spec:
               fi
               cp /run/k3s-bootstrap/registries.yaml /etc/rancher/k3s/registries.yaml.tmp
               mv /etc/rancher/k3s/registries.yaml.tmp /etc/rancher/k3s/registries.yaml
-              for addon in cert-manager higress w7panel-offline sysrunc; do
+              for addon in cert-manager higress sysrunc; do
                 manifest="/var/lib/rancher/k3s/server/manifests/$addon.yaml"
                 if [ -f "/run/k3s-bootstrap/$addon.yaml" ]; then
                   cp "/run/k3s-bootstrap/$addon.yaml" "$manifest.tmp"
@@ -79,6 +102,39 @@ spec:
                   touch "$manifest.skip"
                 fi
               done
+              (
+                {{- if .Values.certManager.enabled }}
+                # HelmChart 与依赖它的资源须在 CRD 就绪后依次交给 K3s。
+                attempts=0
+                until /bin/kubectl wait --for=condition=Established crd/certificates.cert-manager.io --timeout=5s >/dev/null 2>&1; do
+                  attempts=$((attempts + 1))
+                  if [ "$attempts" -ge 120 ]; then
+                    echo "cert-manager CRD 未就绪，暂停部署内层面板" >&2
+                    exit 1
+                  fi
+                  sleep 5
+                done
+                attempts=0
+                until [ -n "$(/bin/kubectl -n cert-manager get endpoints cert-manager-webhook -o jsonpath='{.subsets[*].addresses[*].ip}' 2>/dev/null)" ]; do
+                  attempts=$((attempts + 1))
+                  if [ "$attempts" -ge 120 ]; then
+                    echo "cert-manager webhook 未就绪，暂停部署内层面板" >&2
+                    exit 1
+                  fi
+                  sleep 5
+                done
+                {{- end }}
+                for addon in cert-manager-issuer w7panel-offline panel-ingress; do
+                  manifest="/var/lib/rancher/k3s/server/manifests/$addon.yaml"
+                  if [ -f "/run/k3s-bootstrap/$addon.yaml" ]; then
+                    cp "/run/k3s-bootstrap/$addon.yaml" "$manifest.tmp"
+                    mv "$manifest.tmp" "$manifest"
+                    rm -f "$manifest.skip"
+                  else
+                    touch "$manifest.skip"
+                  fi
+                done
+              ) >>/var/log/w7panel-addons-bootstrap.log 2>&1 &
               {{- if .Values.innerSysrunc.enabled }}
               # The nested installer restarts this container to load its CRI
               # template. Bootstrap the persisted daemons before K3s recreates
@@ -145,6 +201,9 @@ spec:
               exec /bin/k3s server --snapshotter="$K3S_SNAPSHOTTER" \
                 --cluster-cidr="$K3S_CLUSTER_CIDR" --service-cidr="$K3S_SERVICE_CIDR" \
                 --node-name="$K3S_NODE_NAME" --node-ip="$POD_IP" \
+                {{- if .Values.ingressSync.enabled }}
+                --write-kubeconfig=/run/inner-kubeconfig/config --write-kubeconfig-mode=0600 \
+                {{- end }}
                 --disable=traefik --disable-network-policy "$@"
             - k3s-bootstrap
             {{- range .Values.k3s.extraArgs }}
@@ -176,6 +235,10 @@ spec:
             - name: bootstrap
               mountPath: /run/k3s-bootstrap
               readOnly: true
+            {{- if .Values.ingressSync.enabled }}
+            - name: inner-kubeconfig
+              mountPath: /run/inner-kubeconfig
+            {{- end }}
           ports:
             - name: api
               containerPort: 6443
@@ -203,3 +266,44 @@ spec:
               command: [/bin/kubectl, get, --raw=/readyz]
             periodSeconds: 10
             timeoutSeconds: 5
+        {{- if .Values.ingressSync.enabled }}
+        - name: ingress-sync
+          image: {{ printf "%s:%s" .Values.ingressSync.image.repository .Values.ingressSync.image.tag | quote }}
+          imagePullPolicy: {{ .Values.ingressSync.image.pullPolicy }}
+          args: ["--inner-kubeconfig=/run/inner-kubeconfig/config"]
+          env:
+            - name: OUTER_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: OUTER_DEPLOYMENT
+              value: {{ $name | quote }}
+            - name: OUTER_SERVICE
+              value: {{ $name | quote }}
+            - name: ROUTE_PREFIX
+              value: {{ $name | quote }}
+            - name: ALLOWED_HOST_SUFFIXES
+              value: {{ join "," .Values.ingressSync.allowedHostSuffixes | quote }}
+            - name: GATEWAY_NAME
+              value: {{ .Values.ingressSync.gateway.name | quote }}
+            - name: GATEWAY_NAMESPACE
+              value: {{ .Values.ingressSync.gateway.namespace | quote }}
+            - name: GATEWAY_HTTP_SECTION
+              value: {{ .Values.ingressSync.gateway.httpSection | quote }}
+            - name: GATEWAY_TLS_SECTION
+              value: {{ .Values.ingressSync.gateway.tlsSection | quote }}
+            - name: KUBERNETES_SERVICE_HOST
+              value: kubernetes.default.svc
+            - name: KUBERNETES_SERVICE_PORT
+              value: "443"
+          volumeMounts:
+            - name: inner-kubeconfig
+              mountPath: /run/inner-kubeconfig
+              readOnly: true
+            - name: outer-api-token
+              mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+              readOnly: true
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {cpu: 200m, memory: 128Mi}
+        {{- end }}

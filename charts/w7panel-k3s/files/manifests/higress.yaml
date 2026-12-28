@@ -10,7 +10,8 @@ spec:
   targetNamespace: higress-system
   createNamespace: true
   set:
-    higress-core.gateway.service.loadBalancerClass: "io.cilium/node"
+    # K3s ServiceLB 将 80/443 暴露在内层节点（即外层 K3s Pod）上。
+    higress-core.gateway.service.type: LoadBalancer
     global.ingressClass: "higress"
     higress-core.gateway.replicas: 1
     higress-core.gateway.resources.limits.cpu: 0

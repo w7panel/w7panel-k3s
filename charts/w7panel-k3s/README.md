@@ -14,7 +14,31 @@ helm upgrade --install w7panel-k3s charts/w7panel-k3s \
   -f /path/to/local-values.yaml --wait --timeout 15m
 ```
 
-默认通过内层 Helm controller 安装 w7panel-offline，并附带 cert-manager 和 Higress 清单；可分别关闭。内层 Sysrunc 默认关闭，启用 `innerSysrunc.enabled` 后应显式指定与待测代码匹配的 installer 镜像。HelmChart 使用 `failurePolicy: abort`，失败后检查安装 Job，不自动卸载重装。
+默认通过内层 Helm controller 安装 w7panel-offline，并附带 cert-manager 和 Higress 清单；可分别关闭。启用 cert-manager 时，引导脚本先安装它，等待 Certificate CRD 和 webhook Service endpoint 就绪后，再安装面板，避免面板的证书资源因竞态失败。若关闭 cert-manager，部署者须事先提供兼容的 CRD 与 webhook，或自行关闭面板对证书的依赖。内层 Sysrunc 默认关闭，启用 `innerSysrunc.enabled` 后应显式指定与待测代码匹配的 installer 镜像。内层应用安装状态以 HelmChart Job 和目标工作负载为准。
+
+## 独立面板登录与 Ingress 同步
+
+独立管理的 K3s 使用完整 `w7panel-offline`，`childPanel.enabled=false`。默认 `register.needInitUser=true`，首次访问后由部署者创建本地管理员；后续使用本地账号密码登录。它不依赖 CKM 的用户同步或 OIDC。此模式只描述部署方式，不改变面板对内层集群的权限边界。
+
+外部访问需要部署者提供域名与内层 TLS Secret，并开启同步器。例如：
+
+```yaml
+panelIngress:
+  host: panel.team.example.com
+  tlsSecretName: panel-tls
+ingressSync:
+  enabled: true
+  allowedHostSuffixes: [team.example.com]
+  gateway:
+    name: gateway
+    namespace: higress-system
+    httpSection: http
+    tlsSection: tls
+```
+
+Chart 在内层面板目标 namespace 创建面板 Ingress，后端为 `w7panel-offline:8000`。`ingress-sync` 容器监听内层所有命名空间的 Ingress，在外层 release namespace 为每个 Ingress 生成 HTTPRoute 和 TLSRoute，统一指向本 Chart 的 Service 80/443；路径、重写及应用后端仍由内层 Higress 处理。只有规则 host 或 TLS host 属于 `allowedHostSuffixes` 的路由会发布，空 host 不发布。内层证书不复制到外层，外层 TLS listener 必须透传。部署者应在内层面板 namespace 创建证书 Secret，并配置 DNS 指向外层 Gateway。
+
+同步器只管理绑定本 release Deployment UID 的路由；重启后全量对账，Ingress 删除或域名移出允许后缀时清理对应路由。若外层已有其他所有者的相同域名路由，同步器记录冲突且不接管。升级前确认 Gateway 允许此 namespace 附着 `http`、`tls` listener，并已提供 Gateway API v1 HTTPRoute/TLSRoute。同步器镜像由 `ingress-sync/Makefile` 构建；启用时必须使用已推送的镜像 tag。内层 Higress 使用 K3s ServiceLB 在节点网络命名空间监听 80/443；实际验收仍需检查 ServiceLB Pod、Gateway 路由状态及 HTTPS 请求。
 
 启用 `innerSysrunc.enabled` 后，内层自动使用仅 FUSE 的 `/proc`、`/sys` 视图模式；应用仍通过 `sysrunc.io/fs=true` 开启视图隔离。内层不创建 seccomp listener 或 FD broker，不自动增加系统容器权限，pause 容器不创建 FUSE 会话。用户配置的普通 seccomp、AppArmor 和 capabilities 保留；内层无法撤销内核已继承的外层过滤器。
 

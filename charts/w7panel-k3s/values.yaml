@@ -68,6 +68,25 @@ w7panelOffline:
   set:
     register.needInitUser: "true"
 
+# 独立面板域名；证书 Secret 由部署者放在内层面板 namespace。
+panelIngress:
+  host: ""
+  tlsSecretName: ""
+
+# 将内层 Ingress 的域名路由到外层 Gateway；未配置后缀时关闭。
+ingressSync:
+  enabled: false
+  allowedHostSuffixes: []
+  image:
+    repository: ccr.ccs.tencentyun.com/afan-public/w7panel-sysrunc
+    tag: v0.1.6-k3s-ingress-sync-20261228-2
+    pullPolicy: IfNotPresent
+  gateway:
+    name: gateway
+    namespace: higress-system
+    httpSection: http
+    tlsSection: tls
+
 # 内层 Sysrunc 默认关闭；显式启用后由 K3s Helm controller 安装。
 innerSysrunc:
   enabled: false
