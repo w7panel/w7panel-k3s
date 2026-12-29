@@ -4,6 +4,8 @@
 
 系统容器支持需显式设置 `systemContainer.enabled=true`，该选项添加统一 `sysrunc.io/fs=true` 注解；adapter 参考 Sysbox 配置系统容器权限，FS 不强制 hostUsers:false；此 Chart 的外层 K3s 仍显式使用 hostUsers:false。外层启用 `admission.systemContainer.requireRBAC=true` 时，部署前为提交者和实际创建子资源的受信控制器配置[命名空间 RBAC 授权](https://github.com/w7panel/sysrunc/blob/experiment/runtime-agnostic-fs/skills/sysrunc-runtime-validation/references/system-container-security.md)。旧的隐式放权启动结果不能作为当前版本验收依据。
 
+外层 `systemContainer.seccompScenario=mount-sysinfo` 可选用轻量 FS 通知策略，保留 mount、umount2、sysinfo 代理；需外层 Sysrunc 支持该场景。Chart 已为 cert-manager CSI 声明 `/tmp/cert-manager-csi-driver` 的持久 special mount，避免 CSI 双向挂载因父挂载非 shared 而失败。验收应检查内层 CSI `3/3` 并实际挂载证书卷。
+
 ## 安装
 
 在仓库外准备 values，设置 StorageClass、镜像 mirror、目标节点和可用镜像。不要将 kubeconfig、token 或现场 values 提交到仓库。

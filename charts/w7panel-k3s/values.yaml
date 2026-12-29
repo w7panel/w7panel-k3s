@@ -11,6 +11,8 @@ runtimeClassName: ""
 # 开启统一 FS/系统容器注解，adapter 默认放权；hostUsers 由工作负载选择，RBAC 开关开启时另需授权。
 systemContainer:
   enabled: false
+  # 外层 FS 可选轻量通知模式；内层 view-only 不设置此项。
+  seccompScenario: ""
 securityContext: {}
 nodeSelector: {}
 tolerations: []
