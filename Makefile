@@ -46,7 +46,11 @@ push-zpk: check-version check-release-tag
 	@test -s "$(CHART_PACKAGE)" || { echo 'Build Helm first' >&2; exit 1; }
 	@test -n "$${ZPK_IDC_PASSWORD:-$${PASSWORD:-}}" || { echo 'Set ZPK_IDC_PASSWORD or PASSWORD' >&2; exit 2; }
 	zpk login --username=w7admin --password="$${ZPK_IDC_PASSWORD:-$${PASSWORD}}" --host=zpk.w7.cc
-	zpk use --name="$(ZPK_PROJECT)"
+	@if zpk use --help 2>&1 | grep -q -- '--name'; then \
+		zpk use --name="$(ZPK_PROJECT)"; \
+	else \
+		zpk use "$(ZPK_PROJECT)"; \
+	fi
 	zpk attach add --path="$(CHART_PACKAGE)" --type=helm
 	zpk push
 	git tag -a "$(VERSION)" -m "Release $(VERSION)"
