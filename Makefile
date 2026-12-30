@@ -3,6 +3,9 @@ CHART_NAME := w7panel-k3s
 VERSION ?=
 DIST_DIR ?= dist
 ZPK_PROJECT ?= w7panel-k3s
+ZPK_HOST ?= zpk.w7.cc
+ZPK_OCI_NAMESPACE ?= zpk_oci
+ZPK_REFERENCE = $(ZPK_HOST)/$(ZPK_OCI_NAMESPACE)/$(subst -,_,$(ZPK_PROJECT)):$(VERSION)
 IMAGE_REPOSITORY ?= ccr.ccs.tencentyun.com/afan-public/w7panel-sysrunc
 IMAGE_TAG = $(VERSION)-k3s-ingress-sync
 IMAGE = $(IMAGE_REPOSITORY):$(IMAGE_TAG)
@@ -15,7 +18,7 @@ check-version:
 	@case "$(IMAGE_TAG)" in *[!A-Za-z0-9_.-]*|'') echo 'Invalid image tag: $(IMAGE_TAG)' >&2; exit 2;; esac
 
 check-release: check-version
-	@for tool in helm docker go git zpk; do command -v "$$tool" >/dev/null || { echo "Missing $$tool" >&2; exit 2; }; done
+	@for tool in helm docker go git zpk curl python3; do command -v "$$tool" >/dev/null || { echo "Missing $$tool" >&2; exit 2; }; done
 	@test -n "$${ZPK_IDC_PASSWORD:-$${PASSWORD:-}}" || { echo 'Set ZPK_IDC_PASSWORD or PASSWORD' >&2; exit 2; }
 
 check-release-tag: check-version
@@ -45,13 +48,26 @@ build-image: check-version
 push-zpk: check-version check-release-tag
 	@test -s "$(CHART_PACKAGE)" || { echo 'Build Helm first' >&2; exit 1; }
 	@test -n "$${ZPK_IDC_PASSWORD:-$${PASSWORD:-}}" || { echo 'Set ZPK_IDC_PASSWORD or PASSWORD' >&2; exit 2; }
-	zpk login --username=w7admin --password="$${ZPK_IDC_PASSWORD:-$${PASSWORD}}" --host=zpk.w7.cc
+	zpk login --username=w7admin --password="$${ZPK_IDC_PASSWORD:-$${PASSWORD}}" --host="$(ZPK_HOST)"
 	@if zpk use --help 2>&1 | grep -q -- '--name'; then \
-		zpk use --name="$(ZPK_PROJECT)"; \
+		zpk use --name="$(ZPK_REFERENCE)"; \
 	else \
-		zpk use "$(ZPK_PROJECT)"; \
+		zpk use "$(ZPK_REFERENCE)"; \
 	fi
 	zpk attach add --path="$(CHART_PACKAGE)" --type=helm
 	zpk push
+	@set -eu; \
+		for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do \
+			if curl -fsS --max-time 10 -H 'Content-Type: application/json' \
+				-d '{"identifie":"$(ZPK_PROJECT)"}' \
+				"https://$(ZPK_HOST)/zpk/respo/open-api/formula/base-info" 2>/dev/null \
+				| python3 -c 'import json,sys; data=json.load(sys.stdin); sys.exit(0 if data.get("data", {}).get("latest_version") == sys.argv[1] else 1)' "$(VERSION)" 2>/dev/null; then \
+				echo 'ZPK application $(ZPK_PROJECT) version $(VERSION) is visible'; \
+				exit 0; \
+			fi; \
+			sleep 5; \
+		done; \
+		echo 'ZPK OCI push succeeded, but the application is not visible in the repository API; check the registry push webhook and repository logs' >&2; \
+		exit 1
 	git tag -a "$(VERSION)" -m "Release $(VERSION)"
 	git push origin "refs/tags/$(VERSION)"

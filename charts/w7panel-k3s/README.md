@@ -69,6 +69,6 @@ PVC 和 token Secret 默认保留，升级复用同一资源。复用 existingCl
 
 在仓库根目录提交全部改动、配置 Docker 镜像仓库登录，并设置 `ZPK_IDC_PASSWORD` 后执行 `make full VERSION=x.y.z`。它依次打包 Helm Chart、构建并推送 `ingress-sync` 镜像、将 Helm 包上传到 ZPK 项目 `w7panel-k3s`，最后创建并推送同名 Git tag。发布前会检查本地和远端 tag 是否已存在。此命令不部署集群。
 
-可单独执行 `make build-helm VERSION=x.y.z`、`make build-image VERSION=x.y.z` 或 `make push-zpk VERSION=x.y.z`。Helm 包输出到 `dist/`；打包时将同步器镜像标签设为 `x.y.z-k3s-ingress-sync`，不会改动源码中的默认 values。需要其他制品项目或镜像仓库时，分别设置 `ZPK_PROJECT`、`IMAGE_REPOSITORY`。
+可单独执行 `make build-helm VERSION=x.y.z`、`make build-image VERSION=x.y.z` 或 `make push-zpk VERSION=x.y.z`。Helm 包输出到 `dist/`；打包时将同步器镜像标签设为 `x.y.z-k3s-ingress-sync`，不会改动源码中的默认 values。ZPK 上传使用带版本号的 OCI 地址 `zpk.w7.cc/zpk_oci/w7panel_k3s:x.y.z`，推送后会等待服务端应用详情接口出现对应版本，再创建 Git tag；若服务端未建档，命令会报错。需要其他制品项目、域名、OCI 命名空间或镜像仓库时，分别设置 `ZPK_PROJECT`、`ZPK_HOST`、`ZPK_OCI_NAMESPACE`、`IMAGE_REPOSITORY`。
 
 发布命令兼容 ZPK CLI 的两种 `use` 语法：旧版 `zpk use --name=项目名` 和新版 `zpk use 项目名`，会按本机 CLI 帮助信息选择。
