@@ -64,3 +64,9 @@ PVC 和 token Secret 默认保留，升级复用同一资源。复用 existingCl
 ## 打包与验证
 
 `./package.sh` 使用仓库内的 `files/sysrunc.tgz` 打包，可独立构建。需要更新内嵌 Sysrunc 子 Chart 时，先取得对应版本的 [Sysrunc Chart](https://github.com/w7panel/sysrunc/tree/experiment/runtime-agnostic-fs/charts/sysrunc)，再设置 `SYSRUNC_CHART_DIR=/path/to/sysrunc/charts/sysrunc ./package.sh`；将更新后的 `files/sysrunc.tgz` 一起提交。离线渲染指定满足最低版本的 `--kube-version 1.35.6`。验收步骤见 [Sysrunc 独立 K3s 验收](https://github.com/w7panel/sysrunc/blob/experiment/runtime-agnostic-fs/skills/sysrunc-runtime-validation/references/standalone-k3s.md)。
+
+## 发布
+
+在仓库根目录提交全部改动、配置 Docker 镜像仓库登录，并设置 `ZPK_IDC_PASSWORD` 后执行 `make full VERSION=x.y.z`。它依次打包 Helm Chart、构建并推送 `ingress-sync` 镜像、将 Helm 包上传到 ZPK 项目 `w7panel-k3s`，最后创建并推送同名 Git tag。发布前会检查本地和远端 tag 是否已存在。此命令不部署集群。
+
+可单独执行 `make build-helm VERSION=x.y.z`、`make build-image VERSION=x.y.z` 或 `make push-zpk VERSION=x.y.z`。Helm 包输出到 `dist/`；打包时将同步器镜像标签设为 `x.y.z-k3s-ingress-sync`，不会改动源码中的默认 values。需要其他制品项目或镜像仓库时，分别设置 `ZPK_PROJECT`、`IMAGE_REPOSITORY`。
