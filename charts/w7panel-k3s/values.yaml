@@ -97,7 +97,7 @@ w7panelOffline:
   createNamespace: true
   set:
     register.needInitUser: "true"
-    webhook.certManager.issuer.create: "true"
+    webhook.certManager.issuer.create: "false"
 
 # 宿主集群的面板 Ingress；TLS Secret 位于 Helm release namespace。
 panelIngress:

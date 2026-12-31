@@ -16,7 +16,7 @@ helm upgrade --install w7panel-k3s charts/w7panel-k3s \
   -f /path/to/local-values.yaml --wait --timeout 15m
 ```
 
-默认使用内层 `overlayfs` snapshotter；containerd 数据目录位于持久 PVC，并已在该文件系统上验证 overlay 挂载；K3s API 就绪检查使用 6443 TCP 端口，与 Sysrunc 验收模板一致。默认通过内层 Helm controller 安装 w7panel-offline，并附带 cert-manager 和 Higress 清单；可分别关闭。启用 cert-manager 时，引导脚本先安装它，等待 Certificate CRD 和 webhook Service endpoint 就绪后，再安装面板，避免面板的证书资源因竞态失败。若关闭 cert-manager，部署者须事先提供兼容的 CRD 与 webhook，或自行关闭面板对证书的依赖。内层 Sysrunc 默认关闭，启用 `innerSysrunc.enabled` 后应显式指定与待测代码匹配的 installer 镜像。内层应用安装状态以 HelmChart Job 和目标工作负载为准。
+默认使用内层 `overlayfs` snapshotter；containerd 数据目录位于持久 PVC，并已在该文件系统上验证 overlay 挂载；K3s API 就绪检查使用 6443 TCP 端口，与 Sysrunc 验收模板一致。默认通过内层 Helm controller 安装 w7panel-offline，并附带 cert-manager 和 Higress 清单；可分别关闭。启用 cert-manager 时，引导脚本先安装它，等待 Certificate CRD 和 webhook Service endpoint 就绪后，再安装面板，避免面板的证书资源因竞态失败。面板 Chart 默认不创建 `webhook-ca-issuer`，由其升级 Job 安装 CA Issuer，避免与该 Job 的配置冲突。若关闭 cert-manager，部署者须事先提供兼容的 CRD 与 webhook，或自行关闭面板对证书的依赖。内层 Sysrunc 默认关闭，启用 `innerSysrunc.enabled` 后应显式指定与待测代码匹配的 installer 镜像。内层应用安装状态以 HelmChart Job 和目标工作负载为准。
 
 ## 独立面板登录与 Ingress 同步
 
