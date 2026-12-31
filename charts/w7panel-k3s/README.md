@@ -8,7 +8,7 @@ Chart 默认设置 `systemContainer.enabled=true`，为外层 K3s 添加统一 `
 
 ## 安装
 
-在仓库外准备 values，设置 StorageClass、镜像 mirror、目标节点和可用镜像。不要将 kubeconfig、token 或现场 values 提交到仓库。
+Chart 默认配置公开镜像 mirror，供内层 K3s 首次拉取 pause 和基础组件镜像；可用 `registries` 覆盖。私有仓库认证、StorageClass、目标节点和其他现场配置放在仓库外的 values 中。不要将 kubeconfig、token 或现场 values 提交到仓库。
 
 ```sh
 helm upgrade --install w7panel-k3s charts/w7panel-k3s \

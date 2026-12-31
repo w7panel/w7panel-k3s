@@ -52,8 +52,35 @@ service:
   type: ClusterIP
   port: 6443
 
-# 镜像 mirror 与认证由部署环境提供，不内置现场配置。
-registries: {}
+# 内层 K3s 首次启动需要拉取 pause 镜像；默认使用公开 mirror，认证仍由部署环境提供。
+registries:
+  mirrors:
+    dhi.io:
+      endpoint:
+        - https://dhi.registry.cdn.w7.cc
+    docker.io:
+      endpoint:
+        - https://registry.cdn.w7.cc
+        - https://mirror.ccs.tencentyun.com
+        - https://registry.cn-hangzhou.aliyuncs.com
+    gcr.io:
+      endpoint:
+        - https://gcr.registry.cdn.w7.cc
+    ghcr.io:
+      endpoint:
+        - https://ghcr.registry.cdn.w7.cc
+    mcr.microsoft.com:
+      endpoint:
+        - https://mcr.registry.cdn.w7.cc
+    nvcr.io:
+      endpoint:
+        - https://nvcr.registry.cdn.w7.cc
+    quay.io:
+      endpoint:
+        - https://quay.registry.cdn.w7.cc
+    registry.k8s.io:
+      endpoint:
+        - https://k8s.registry.cdn.w7.cc
 
 # 内置 w7panel/manifests 中除 Cilium 外的组件。
 certManager:
