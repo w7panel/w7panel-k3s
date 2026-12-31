@@ -3,20 +3,6 @@
 {{- end }}
 {{- if .Values.panelIngress.host }}
 {{- if not .Values.w7panelOffline.enabled }}{{ fail "panelIngress.host 需要 w7panelOffline.enabled=true" }}{{ end }}
-{{- if not .Values.panelIngress.tlsSecretName }}{{ fail "panelIngress.host 需要 panelIngress.tlsSecretName" }}{{ end }}
-{{- end }}
-{{- if .Values.ingressSync.enabled }}
-{{- if not .Values.ingressSync.allowedHostSuffixes }}{{ fail "ingressSync.enabled 需要 allowedHostSuffixes" }}{{ end }}
-{{- if and .Values.w7panelOffline.enabled (not .Values.panelIngress.host) }}{{ fail "启用独立面板 Ingress 同步时需要 panelIngress.host" }}{{ end }}
-{{- if .Values.panelIngress.host }}
-{{- $host := lower (trimSuffix "." .Values.panelIngress.host) }}
-{{- $allowed := false }}
-{{- range .Values.ingressSync.allowedHostSuffixes }}
-{{- $suffix := lower (trimAll "." .) }}
-{{- if or (eq $host $suffix) (hasSuffix (printf ".%s" $suffix) $host) }}{{ $allowed = true }}{{ end }}
-{{- end }}
-{{- if not $allowed }}{{ fail "panelIngress.host 不在 ingressSync.allowedHostSuffixes 内" }}{{ end }}
-{{- end }}
 {{- end }}
 apiVersion: v1
 kind: ConfigMap
@@ -51,30 +37,6 @@ data:
       createNamespace: {{ .Values.w7panelOffline.createNamespace }}
       set:
         {{- toYaml .Values.w7panelOffline.set | nindent 8 }}
-  {{- end }}
-  {{- if .Values.panelIngress.host }}
-  panel-ingress.yaml: |
-    apiVersion: networking.k8s.io/v1
-    kind: Ingress
-    metadata:
-      name: w7panel-offline
-      namespace: {{ .Values.w7panelOffline.targetNamespace | quote }}
-    spec:
-      ingressClassName: higress
-      tls:
-        - hosts: [{{ .Values.panelIngress.host | quote }}]
-          secretName: {{ .Values.panelIngress.tlsSecretName | quote }}
-      rules:
-        - host: {{ .Values.panelIngress.host | quote }}
-          http:
-            paths:
-              - path: /
-                pathType: Prefix
-                backend:
-                  service:
-                    name: w7panel-offline
-                    port:
-                      number: 8000
   {{- end }}
   {{- if .Values.innerSysrunc.enabled }}
   {{- $chart := required "缺少 files/sysrunc.tgz；先执行 package.sh" (.Files.Get "files/sysrunc.tgz") }}

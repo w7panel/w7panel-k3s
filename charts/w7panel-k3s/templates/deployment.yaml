@@ -18,6 +18,7 @@ spec:
       labels:
         {{- include "w7panel-k3s.selector" . | nindent 8 }}
         w7.cc/group-name: {{ .Release.Name | quote }}
+        w7panel.com/group-name: {{ .Release.Name | quote }}
       annotations:
         {{- if .Values.systemContainer.enabled }}
         sysrunc.io/fs: "true"
@@ -105,6 +106,23 @@ spec:
                   touch "$manifest.skip"
                 fi
               done
+              # 旧版 panelIngress 写入持久化内层 manifests；改为宿主 Ingress 后停止重放。
+              legacy_panel_manifest=/var/lib/rancher/k3s/server/manifests/panel-ingress.yaml
+              rm -f "$legacy_panel_manifest"
+              touch "$legacy_panel_manifest.skip"
+              (
+                attempts=0
+                until /bin/kubectl get --raw=/readyz >/dev/null 2>&1; do
+                  attempts=$((attempts + 1))
+                  [ "$attempts" -lt 120 ] || exit 0
+                  sleep 5
+                done
+                legacy_owner=$(/bin/kubectl -n {{ .Values.w7panelOffline.targetNamespace | quote }} get ingress w7panel-offline -o jsonpath='{.metadata.annotations.objectset\.rio\.cattle\.io/owner-name}' 2>/dev/null || true)
+                if [ "$legacy_owner" = panel-ingress ]; then
+                  /bin/kubectl -n kube-system delete addon panel-ingress --ignore-not-found
+                  /bin/kubectl -n {{ .Values.w7panelOffline.targetNamespace | quote }} delete ingress w7panel-offline --ignore-not-found
+                fi
+              ) >>/var/log/w7panel-addons-bootstrap.log 2>&1 &
               (
                 {{- if .Values.certManager.enabled }}
                 # HelmChart 与依赖它的资源须在 CRD 就绪后依次交给 K3s。
@@ -127,7 +145,7 @@ spec:
                   sleep 5
                 done
                 {{- end }}
-                for addon in cert-manager-issuer w7panel-offline panel-ingress; do
+                for addon in cert-manager-issuer w7panel-offline; do
                   manifest="/var/lib/rancher/k3s/server/manifests/$addon.yaml"
                   if [ -f "/run/k3s-bootstrap/$addon.yaml" ]; then
                     cp "/run/k3s-bootstrap/$addon.yaml" "$manifest.tmp"
@@ -265,8 +283,8 @@ spec:
             periodSeconds: 5
             failureThreshold: 120
           readinessProbe:
-            exec:
-              command: [/bin/kubectl, get, --raw=/readyz]
+            tcpSocket:
+              port: api
             periodSeconds: 10
             timeoutSeconds: 5
         {{- if .Values.ingressSync.enabled }}

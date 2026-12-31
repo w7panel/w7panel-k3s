@@ -46,7 +46,7 @@ func loadSettings() (settings, error) {
 		}
 		s.suffixes = append(s.suffixes, suffix)
 	}
-	if s.namespace == "" || s.deployment == "" || s.service == "" || s.prefix == "" || s.gatewayName == "" || s.gatewayNamespace == "" || s.httpSection == "" || s.tlsSection == "" || len(s.suffixes) == 0 {
+	if s.namespace == "" || s.deployment == "" || s.service == "" || s.prefix == "" || s.gatewayName == "" || s.gatewayNamespace == "" || s.httpSection == "" || s.tlsSection == "" {
 		return s, fmt.Errorf("ingress sync configuration is incomplete")
 	}
 	return s, nil
@@ -76,6 +76,9 @@ func allowedHost(raw string, suffixes []string) bool {
 	}
 	if !validDNS(host) {
 		return false
+	}
+	if len(suffixes) == 0 {
+		return true
 	}
 	for _, suffix := range suffixes {
 		if host == suffix || strings.HasSuffix(host, "."+suffix) {

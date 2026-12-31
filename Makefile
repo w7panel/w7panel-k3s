@@ -1,35 +1,39 @@
 CHART_DIR ?= charts/w7panel-k3s
-CHART_NAME := w7panel-k3s
-VERSION ?=
+CHART_NAME := $(shell sed -n 's/^name:[[:space:]]*//p' $(CHART_DIR)/Chart.yaml | head -n 1 | tr -d '"')
+CHART_VERSION := $(shell sed -n 's/^version:[[:space:]]*//p' $(CHART_DIR)/Chart.yaml | head -n 1 | tr -d '"')
+VERSION ?= $(CHART_VERSION)
 DIST_DIR ?= dist
-ZPK_PROJECT ?= w7panel-k3s
-ZPK_HOST ?= zpk.w7.cc
-ZPK_OCI_NAMESPACE ?= zpk_oci
-ZPK_REFERENCE = $(ZPK_HOST)/$(ZPK_OCI_NAMESPACE)/$(subst -,_,$(ZPK_PROJECT)):$(VERSION)
-IMAGE_REPOSITORY ?= ccr.ccs.tencentyun.com/afan-public/w7panel-sysrunc
+ZPK_NAME ?= w7panel-k3s
+ZPK_HOST ?= zpk.idc.w7.com
+ZPK_BIN ?= /usr/local/bin/zpk
+ZPK_DOWNLOAD_URL ?= https://github.com/w7panel/w7panel-zpk/releases/download/latest/zpk_linux_amd64_v2
+ZPK_PROXY_URL ?= $(if $(filter https://gh-proxy.org/%,$(ZPK_DOWNLOAD_URL)),$(ZPK_DOWNLOAD_URL),https://gh-proxy.org/$(ZPK_DOWNLOAD_URL))
+IMAGE_REPOSITORY ?= ccr.ccs.tencentyun.com/afan-public/w7panel-k3s
 IMAGE_TAG = $(VERSION)-k3s-ingress-sync
 IMAGE = $(IMAGE_REPOSITORY):$(IMAGE_TAG)
 CHART_PACKAGE = $(DIST_DIR)/$(CHART_NAME)-$(VERSION).tgz
 
-.PHONY: check-version check-release check-release-tag build-helm build-image push-zpk full
+.PHONY: check-version check-release ensure-zpk build-helm build-image push-zpk full
 
 check-version:
-	@test -n "$(VERSION)" || { echo 'Set VERSION=x.y.z' >&2; exit 2; }
+	@test -n "$(CHART_NAME)" && test -n "$(CHART_VERSION)" || { echo 'Chart.yaml needs name and version' >&2; exit 2; }
+	@test -n "$(VERSION)" || { echo 'Set VERSION or Chart.yaml version' >&2; exit 2; }
 	@case "$(IMAGE_TAG)" in *[!A-Za-z0-9_.-]*|'') echo 'Invalid image tag: $(IMAGE_TAG)' >&2; exit 2;; esac
 
 check-release: check-version
-	@for tool in helm docker go git zpk curl python3; do command -v "$$tool" >/dev/null || { echo "Missing $$tool" >&2; exit 2; }; done
-	@test -n "$${ZPK_IDC_PASSWORD:-$${PASSWORD:-}}" || { echo 'Set ZPK_IDC_PASSWORD or PASSWORD' >&2; exit 2; }
+	@for tool in helm docker go curl tar; do command -v "$$tool" >/dev/null || { echo "Missing $$tool" >&2; exit 2; }; done
+	@test -n "$${ZPK_DOCKER_PASSWORD:-$${ZPK_IDC_PASSWORD:-$${PASSWORD:-}}}" || { echo 'Set ZPK_DOCKER_PASSWORD, ZPK_IDC_PASSWORD or PASSWORD' >&2; exit 2; }
 
-check-release-tag: check-version
-	@git check-ref-format "refs/tags/$(VERSION)" || { echo 'Invalid Git tag: $(VERSION)' >&2; exit 2; }
-	@test -z "$$(git status --porcelain)" || { echo 'Commit all changes before publishing a release' >&2; exit 2; }
-	@if git show-ref --verify --quiet "refs/tags/$(VERSION)"; then echo 'Git tag already exists locally: $(VERSION)' >&2; exit 2; fi
-	@remote_tag="$$(git ls-remote --refs --tags origin "refs/tags/$(VERSION)")" || exit 1; \
-		test -z "$$remote_tag" || { echo 'Git tag already exists on origin: $(VERSION)' >&2; exit 2; }
+ensure-zpk:
+	@set -eu; if ! test -x "$(ZPK_BIN)"; then \
+		mkdir -p "$(dir $(ZPK_BIN))"; \
+		curl -fsSL --retry 3 --connect-timeout 10 --max-time 120 -o "$(ZPK_BIN).tmp" "$(ZPK_PROXY_URL)"; \
+		chmod +x "$(ZPK_BIN).tmp" && mv "$(ZPK_BIN).tmp" "$(ZPK_BIN)"; \
+	fi
+	@"$(ZPK_BIN)" app --help >/dev/null || { echo 'ZPK_BIN must point to the v2 CLI with app support' >&2; exit 2; }
 
 .NOTPARALLEL: full
-full: check-release check-release-tag build-helm build-image push-zpk
+full: check-release ensure-zpk build-helm build-image push-zpk
 
 build-helm: check-version
 	@test -s "$(CHART_DIR)/files/sysrunc.tgz" || { echo 'Missing embedded files/sysrunc.tgz' >&2; exit 1; }
@@ -45,29 +49,16 @@ build-helm: check-version
 build-image: check-version
 	$(MAKE) -C ingress-sync push IMAGE="$(IMAGE)"
 
-push-zpk: check-version check-release-tag
-	@test -s "$(CHART_PACKAGE)" || { echo 'Build Helm first' >&2; exit 1; }
-	@test -n "$${ZPK_IDC_PASSWORD:-$${PASSWORD:-}}" || { echo 'Set ZPK_IDC_PASSWORD or PASSWORD' >&2; exit 2; }
-	zpk login --username=w7admin --password="$${ZPK_IDC_PASSWORD:-$${PASSWORD}}" --host="$(ZPK_HOST)"
-	@if zpk use --help 2>&1 | grep -q -- '--name'; then \
-		zpk use --name="$(ZPK_REFERENCE)"; \
-	else \
-		zpk use "$(ZPK_REFERENCE)"; \
-	fi
-	zpk attach add --path="$(CHART_PACKAGE)" --type=helm
-	zpk push
+push-zpk: check-version ensure-zpk
+	@test -s "$(CHART_PACKAGE)" || { echo 'Run make build-helm first' >&2; exit 2; }
+	@test -n "$${ZPK_DOCKER_PASSWORD:-$${ZPK_IDC_PASSWORD:-$${PASSWORD:-}}}" || { echo 'Set ZPK_DOCKER_PASSWORD, ZPK_IDC_PASSWORD or PASSWORD' >&2; exit 2; }
 	@set -eu; \
-		for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do \
-			if curl -fsS --max-time 10 -H 'Content-Type: application/json' \
-				-d '{"identifie":"$(ZPK_PROJECT)"}' \
-				"https://$(ZPK_HOST)/zpk/respo/open-api/formula/base-info" 2>/dev/null \
-				| python3 -c 'import json,sys; data=json.load(sys.stdin); sys.exit(0 if data.get("data", {}).get("latest_version") == sys.argv[1] else 1)' "$(VERSION)" 2>/dev/null; then \
-				echo 'ZPK application $(ZPK_PROJECT) version $(VERSION) is visible'; \
-				exit 0; \
-			fi; \
-			sleep 5; \
-		done; \
-		echo 'ZPK OCI push succeeded, but the application is not visible in the repository API; check the registry push webhook and repository logs' >&2; \
-		exit 1
-	git tag -a "$(VERSION)" -m "Release $(VERSION)"
-	git push origin "refs/tags/$(VERSION)"
+		publish_dir=$$(mktemp -d); \
+		trap 'rm -rf "$$publish_dir"' EXIT; \
+		export XDG_CONFIG_HOME="$$publish_dir/config"; \
+		mkdir -p "$$XDG_CONFIG_HOME" "$$publish_dir/helm"; \
+		tar -xzf "$(CHART_PACKAGE)" -C "$$publish_dir/helm"; \
+		"$(ZPK_BIN)" login --username="$${ZPK_DOCKER_USERNAME:-w7admin}" --password="$${ZPK_DOCKER_PASSWORD:-$${ZPK_IDC_PASSWORD:-$${PASSWORD:-}}}" --host="$(ZPK_HOST)"; \
+		"$(ZPK_BIN)" app pull "$(ZPK_NAME)" --path="$$publish_dir/app"; \
+		"$(ZPK_BIN)" app update helm --path="$$publish_dir/app" --dir="$$publish_dir/helm"; \
+		"$(ZPK_BIN)" app push --path="$$publish_dir/app" --publish

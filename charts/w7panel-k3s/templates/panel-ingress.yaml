@@ -1,0 +1,26 @@
+{{- if .Values.panelIngress.host }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "w7panel-k3s.name" . }}-panel
+  labels:
+    {{- include "w7panel-k3s.labels" . | nindent 4 }}
+spec:
+  ingressClassName: {{ default "higress" .Values.panelIngress.ingressClassName | quote }}
+  {{- with .Values.panelIngress.tlsSecretName }}
+  tls:
+    - hosts: [{{ $.Values.panelIngress.host | quote }}]
+      secretName: {{ . | quote }}
+  {{- end }}
+  rules:
+    - host: {{ .Values.panelIngress.host | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "w7panel-k3s.name" . }}
+                port:
+                  name: panel
+{{- end }}

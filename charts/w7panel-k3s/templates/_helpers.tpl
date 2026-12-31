@@ -8,6 +8,7 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- define "w7panel-k3s.labels" -}}
 {{ include "w7panel-k3s.selector" . }}
 w7.cc/group-name: {{ .Release.Name | quote }}
+w7panel.com/group-name: {{ .Release.Name | quote }}
 app.kubernetes.io/managed-by: {{ .Release.Service }}
 helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | quote }}
 {{- end -}}

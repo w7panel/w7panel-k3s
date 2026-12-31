@@ -1,4 +1,4 @@
-IMAGE ?= ccr.ccs.tencentyun.com/afan-public/w7panel-sysrunc:v0.1.6-k3s-ingress-sync-20261228-2
+IMAGE ?= ccr.ccs.tencentyun.com/afan-public/w7panel-k3s:0.1.7-k3s-ingress-sync
 
 .PHONY: test build image push
 test:

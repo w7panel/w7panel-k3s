@@ -8,9 +8,9 @@ image:
   pullPolicy: IfNotPresent
 imagePullSecrets: []
 runtimeClassName: ""
-# 开启统一 FS/系统容器注解，adapter 默认放权；hostUsers 由工作负载选择，RBAC 开关开启时另需授权。
+# 独立 K3s 外层按 Sysrunc 验收要求启用 FS/系统容器权限；RBAC 开关开启时另需授权。
 systemContainer:
-  enabled: false
+  enabled: true
   # 外层 FS 可选轻量通知模式；内层 view-only 不设置此项。
   seccompScenario: ""
 securityContext: {}
@@ -41,6 +41,7 @@ token:
   retain: true
 
 k3s:
+  # 内层 K3s 的 containerd 数据目录位于持久 PVC，支持 overlayfs。
   snapshotter: overlayfs
   clusterCIDR: 10.52.0.0/16
   serviceCIDR: 10.53.0.0/16
@@ -69,19 +70,21 @@ w7panelOffline:
   createNamespace: true
   set:
     register.needInitUser: "true"
+    webhook.certManager.issuer.create: "true"
 
-# 独立面板域名；证书 Secret 由部署者放在内层面板 namespace。
+# 宿主集群的面板 Ingress；TLS Secret 位于 Helm release namespace。
 panelIngress:
   host: ""
+  ingressClassName: higress
   tlsSecretName: ""
 
-# 将内层 Ingress 的域名路由到外层 Gateway；未配置后缀时关闭。
+# 将内层 Ingress 的域名路由到外层 Gateway；空后缀列表表示不过滤域名。
 ingressSync:
   enabled: false
   allowedHostSuffixes: []
   image:
-    repository: ccr.ccs.tencentyun.com/afan-public/w7panel-sysrunc
-    tag: v0.1.6-k3s-ingress-sync-20261228-2
+    repository: ccr.ccs.tencentyun.com/afan-public/w7panel-k3s
+    tag: 0.1.7-k3s-ingress-sync
     pullPolicy: IfNotPresent
   gateway:
     name: gateway
